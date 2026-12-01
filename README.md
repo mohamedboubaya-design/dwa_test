@@ -39,12 +39,16 @@ Copy the example environment file and provide your database credentials:
 cp .env.example .env
 ```
 
-Ensure `.env` contains your connection URL:
+Ensure `.env` at the repository root contains your connection URL (used by both `database/` scripts and `apps/backend/`):
 
 ```env
-DATABASE_URL="postgresql://<user>:<password>@<host>:5432/postgres"
-SUPABASE_PROJECT_ID="<your-project-id>"
+DATABASE_URL="postgresql://dwa_app.uisvfsyzyzotpcgyqall:<DB_PASSWORD>@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+SUPABASE_PROJECT_ID="uisvfsyzyzotpcgyqall"
+SUPABASE_URL="https://uisvfsyzyzotpcgyqall.supabase.co"
+SUPABASE_ANON_KEY="<SUPABASE_ANON_KEY>"
 ```
+
+For the frontend (`apps/frontend/`), copy `apps/frontend/.env.example` to `apps/frontend/.env.local` and fill in the Supabase project keys.
 
 ---
 
