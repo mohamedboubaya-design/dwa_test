@@ -1,6 +1,7 @@
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import { withTransaction } from "../db";
 import { ApiError } from "../errors";
+import { findOrCreatePatient } from "../patients";
 
 export type ReservationStatus =
   | "pending_payment"
@@ -74,7 +75,7 @@ export class ReservationService {
    */
   async create(input: CreateReservationInput): Promise<Reservation> {
     return withTransaction(this.pool, async (client) => {
-      const patientId = await this.findOrCreatePatient(client, input.fullName, input.phone);
+      const patientId = await findOrCreatePatient(client, input.phone, input.fullName);
 
       const batch = await client.query<{ id: string }>(
         `SELECT id
@@ -143,34 +144,5 @@ export class ReservationService {
       const { rows } = await client.query<Reservation>("SELECT * FROM reservations WHERE id = $1", [id]);
       return rows[0];
     });
-  }
-
-  private async findOrCreatePatient(client: PoolClient, fullName: string, phone: string): Promise<string> {
-    const existing = await client.query<{ id: string }>(
-      `UPDATE users
-       SET full_name = $2, law_18_07_consent_at = now()
-       WHERE id = (
-         SELECT id FROM users
-         WHERE role = 'patient' AND phone = $1
-         ORDER BY created_at
-         LIMIT 1
-       )
-       RETURNING id`,
-      [phone, fullName],
-    );
-    if (existing.rowCount) return existing.rows[0].id;
-
-    // users.email is NOT NULL UNIQUE, so guests get a placeholder address that
-    // can never sign in. Deriving it from the phone also makes this insert safe
-    // when two first reservations from the same number arrive at once.
-    const email = `guest-${phone.replace(/\D/g, "")}@guest.dwa.invalid`;
-    const inserted = await client.query<{ id: string }>(
-      `INSERT INTO users (email, password_hash, role, full_name, phone, law_18_07_consent_at)
-       VALUES ($1, '!', 'patient', $2, $3, now())
-       ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name
-       RETURNING id`,
-      [email, fullName, phone],
-    );
-    return inserted.rows[0].id;
   }
 }

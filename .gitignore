@@ -3,3 +3,6 @@ node_modules/
 dist/
 *.js.map
 database/backups/*.json
+
+# local prescription images (apps/backend without Supabase)
+.uploads/

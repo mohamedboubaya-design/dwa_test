@@ -95,6 +95,7 @@ after(async () => {
   server?.close();
   await pool.query("DELETE FROM reservations WHERE pharmacy_id = $1", [fx.pharmacyId]);
   await pool.query("DELETE FROM pharmacy_stock WHERE pharmacy_id = $1", [fx.pharmacyId]);
+  await pool.query("DELETE FROM jobs WHERE payload->>'pharmacy_id' = $1", [fx.pharmacyId]); // queued by trg_queue_back_in_stock
   await pool.query("DELETE FROM pharmacies WHERE id = $1", [fx.pharmacyId]);
   await pool.query("DELETE FROM medicines WHERE id = $1", [fx.medicineId]);
   await pool.query("DELETE FROM users WHERE id = $1 OR phone LIKE $2", [fx.ownerId, `${PHONE_STORED.slice(0, 9)}%`]);
