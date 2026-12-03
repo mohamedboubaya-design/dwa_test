@@ -59,6 +59,11 @@ export async function restoreBackup(
     // Step 2: Insert rows in foreign-key dependency order
     console.log('\n📥 Restoring table data in dependency order...');
     for (const table of BACKUP_TABLES) {
+      // Clear any back_in_stock trigger jobs emitted while restoring pharmacy_stock
+      if (table === 'jobs') {
+        await client.query('DELETE FROM jobs;');
+      }
+
       const tableData = manifest.tables[table];
       if (!tableData || tableData.count === 0) {
         console.log(`   ⏭️  Table ${table.padEnd(25)} : 0 rows (skipped)`);
@@ -99,9 +104,11 @@ export async function restoreBackup(
           }
         });
 
-        // Identity override for search_logs if restoring explicit IDs
+        // Identity override for GENERATED ALWAYS AS IDENTITY tables (search_logs, jobs)
         const overridingClause =
-          table === 'search_logs' ? 'OVERRIDING SYSTEM VALUE' : '';
+          table === 'search_logs' || table === 'jobs'
+            ? 'OVERRIDING SYSTEM VALUE'
+            : '';
 
         const insertSql = `
           INSERT INTO ${table} (${columns.join(', ')})
@@ -114,18 +121,11 @@ export async function restoreBackup(
       }
 
       // Reset sequences if applicable
-      if (table === '_migrations') {
+      if (table === '_migrations' || table === 'search_logs' || table === 'jobs') {
         await client.query(`
           SELECT setval(
-            pg_get_serial_sequence('_migrations', 'id'),
-            COALESCE((SELECT MAX(id) FROM _migrations), 1)
-          );
-        `);
-      } else if (table === 'search_logs') {
-        await client.query(`
-          SELECT setval(
-            pg_get_serial_sequence('search_logs', 'id'),
-            COALESCE((SELECT MAX(id) FROM search_logs), 1)
+            pg_get_serial_sequence('${table}', 'id'),
+            COALESCE((SELECT MAX(id) FROM ${table}), 1)
           );
         `);
       }

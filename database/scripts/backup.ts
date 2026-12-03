@@ -26,6 +26,7 @@ export const BACKUP_TABLES = [
   'prescription_responses',
   'stock_alerts_reminders',
   'search_logs',
+  'jobs',
 ];
 
 export interface TableBackupData {

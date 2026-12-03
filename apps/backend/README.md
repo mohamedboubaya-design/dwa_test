@@ -264,3 +264,31 @@ rate the pharmacy from 1 to 5 stars, with an optional comment.
 
 Design: `docs/architecture/ratings.md`.
 Test report: `docs/testing/ratings-test-report.md`.
+
+## Medicine search
+
+Public endpoints backed by `pg_trgm` fuzzy matching, PostGIS spatial proximity
+(`ST_DWithin` / `ST_Distance`), active stock views, exact generic equivalents
+fallback, and search logging into `search_logs`. Code: `src/search/`.
+
+| Method | Path          | Query / Body |
+|--------|---------------|--------------|
+| GET    | `/search`     | `?q=<name>` (required), optional `lat` & `lng` (must be paired), `radius_m` (default `50000`), `wilaya`, `commune`, `in_stock`, `on_duty`, `chifa`, `prescription_only`, `allow_equivalents` (default `true`), `limit` (`1..100`), `offset` |
+| POST   | `/search/log` | `{ raw_query, wilaya?, medicine_id?, lat?, lng?, results_count, found_in_stock }` |
+
+## Unmet demand analytics
+
+Pharmacist-only endpoints (require `dwa_session` cookie) powered by
+`v_unmet_demand` and `search_logs`. Code: `src/analytics/`.
+
+| Method | Path                         | Query params |
+|--------|------------------------------|--------------|
+| GET    | `/analytics/demand`          | optional `wilaya`, `medicine_id`, `min_searches` (default `1`), `limit` (`1..200`, default `50`), `offset` |
+| GET    | `/analytics/demand/summary`  | — (wilaya-level unmet demand breakdown) |
+| GET    | `/analytics/demand/trends`   | optional `days` (`1..365`, default `30`), `wilaya` |
+
+## CORS
+
+All routes emit CORS headers (`Access-Control-Allow-Origin: FRONTEND_URL`,
+`Access-Control-Allow-Credentials: true`, `GET,POST,PATCH,DELETE,OPTIONS`,
+`Content-Type`) and answer `OPTIONS` preflight requests with `204`.
