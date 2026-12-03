@@ -6,13 +6,15 @@ import { ApiError } from "../errors";
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export type ImageType = "image/jpeg" | "image/png" | "image/webp";
 export const EXTENSION: Record<ImageType, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+/** What a store can hold: images, and PDFs for pharmacists' licence documents. */
+export type StoredType = ImageType | "application/pdf";
 
 /**
  * Prescriptions are health data, so images are never public. Both stores only
  * hand out links that stop working after a few minutes.
  */
 export interface ImageStore {
-  put(key: string, bytes: Buffer, type: ImageType): Promise<void>;
+  put(key: string, bytes: Buffer, type: StoredType): Promise<void>;
   signedUrl(key: string, seconds: number): Promise<string>;
   remove(key: string): Promise<void>;
 }
@@ -97,7 +99,7 @@ export class SupabaseImageStore implements ImageStore {
     private readonly bucket: string,
   ) {}
 
-  async put(key: string, bytes: Buffer, type: ImageType): Promise<void> {
+  async put(key: string, bytes: Buffer, type: StoredType): Promise<void> {
     await this.call("POST", `/object/${this.bucket}/${key}`, bytes, { "Content-Type": type, "x-upsert": "false" });
   }
 
@@ -130,9 +132,10 @@ export class SupabaseImageStore implements ImageStore {
   }
 }
 
-export function imageStoreFromEnv(env = process.env): ImageStore {
+/** `bucket` lets another kind of file (licence documents) use its own private bucket. */
+export function imageStoreFromEnv(env = process.env, bucket = env.PRESCRIPTIONS_BUCKET ?? "prescriptions"): ImageStore {
   if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
-    return new SupabaseImageStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, env.PRESCRIPTIONS_BUCKET ?? "prescriptions");
+    return new SupabaseImageStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, bucket);
   }
   // without FILES_SECRET the links only work until the API restarts, which is fine on a laptop
   return new LocalImageStore(

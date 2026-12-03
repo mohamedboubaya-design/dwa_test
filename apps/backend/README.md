@@ -75,6 +75,82 @@ Errors come back as `{ "error": code, "message": text }`:
 | 404    | `not_found`                                |
 | 409    | `insufficient_stock`, `expired_batch`, `illegal_transition` |
 
+## Pharmacist accounts
+
+Only pharmacists have accounts; patients stay guests. Code: `src/auth/`.
+
+| Method | Path              | Body                                                                 |
+|--------|-------------------|----------------------------------------------------------------------|
+| POST   | `/auth/sign-up`   | `full_name, email, phone, password, license_number, license_file, pharmacy: { name, wilaya, commune, address, phone, location: { lat, lng }, opening_hours }` |
+| POST   | `/auth/sign-in`   | `email, password`                                                    |
+| POST   | `/auth/sign-out`  |                                                                      |
+| GET    | `/auth/me`        | the signed-in account                                                |
+
+Sign-up creates the `users` row (role `pharmacist`), the `pharmacist_verifications`
+row (`pending` until an admin reviews it) and the pharmacy it owns, in one
+transaction, then signs the pharmacist in. Sign-up, sign-in and `/auth/me` all
+return `{ user, pharmacies, verification }`.
+
+**Licence document.** `license_file` is the file as a data URL, what
+`FileReader.readAsDataURL(file)` gives (`"data:application/pdf;base64,…"`).
+PDF, JPEG, PNG or WebP, at most 5 MB, the same limit as the sign-up form; the
+type is checked from the file's bytes, not its name. It goes through the same
+store as prescription images (`src/storage/images.ts`), in its own private
+bucket, `LICENCES_BUCKET` (default `licences`; create it in Supabase with
+"Public" off), or in `.uploads/` without Supabase keys. Its key,
+`licences/<user id>/licence.<ext>`, is saved in
+`pharmacist_verifications.document_storage_path`. If sign-up fails after the
+upload, the file is deleted; if the upload fails, no account is created
+(`502 storage_error`). Sign-up accepts bodies up to 8 MB; every other route
+keeps the 100 kB default.
+
+The session is a JWT (HS256) in an httpOnly, `SameSite=Lax` cookie named
+`dwa_session` that lasts 12 hours. Passwords are hashed with scrypt. Both use
+`node:crypto`, so there are no extra packages.
+
+| Variable         | Notes                                                                 |
+|------------------|-----------------------------------------------------------------------|
+| `SESSION_SECRET` | at least 32 characters; required in production. Without it, development uses a random one and everyone is signed out when the server restarts. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `LICENCES_BUCKET` | default `licences`: the private bucket for licence documents (Supabase settings as for prescriptions) |
+
+To protect a route, add the `signedIn` middleware from `app.ts` to it, then
+call `assertOwnsPharmacy(pool, signedInUser(req), pharmacyId)` from
+`src/auth/session.ts` before touching a pharmacy's data.
+
+The demo pharmacists from the database seed have placeholder passwords and
+can't sign in; create an account with `/auth/sign-up` instead.
+
+## Pharmacy stock (dashboard)
+
+Every route needs a signed-in pharmacist who owns the pharmacy or batch.
+Stock is per batch (`pharmacy_stock`): each row has its own expiry date and
+quantity. Code: `src/stock/`.
+
+| Method | Path                     | Body                                                                          |
+|--------|--------------------------|-------------------------------------------------------------------------------|
+| GET    | `/pharmacies/:id/stock`  | the pharmacy's batches with medicine name, available boxes and `stock_status` |
+| POST   | `/pharmacies/:id/stock`  | `medicine_id, batch_barcode, production_date, expiry_date, total_quantity, price_dzd, low_stock_threshold` |
+| PATCH  | `/stock/:id`             | `total_quantity` (the + / − buttons)                                          |
+| DELETE | `/stock/:id`             | returns the deleted batch                                                     |
+| GET    | `/medicines?q=…`         | search the national catalogue by name, active ingredient or barcode (for the "add a batch" picker) |
+
+| Status | `error`                  | When                                                        |
+|--------|--------------------------|-------------------------------------------------------------|
+| 401    | `unauthorized`           | no valid session cookie                                     |
+| 401    | `invalid_credentials`    | wrong email or password (the same for both)                 |
+| 403    | `forbidden`              | the pharmacy belongs to another account                     |
+| 409    | `email_taken`            | sign-up with an email that already has an account           |
+| 409    | `unique_violation`       | licence number already registered, or the same batch twice  |
+| 409    | `check_violation`        | total set below the boxes reservations are holding          |
+| 409    | `foreign_key_violation`  | deleting a batch that reservations point at                 |
+| 413    | `too_large`              | body over the limit (8 MB for sign-up, 100 kB elsewhere)    |
+| 502    | `storage_error`          | the licence document couldn't be stored; nothing was created |
+
+Tests: `test/auth.test.ts` and `test/stock.test.ts` need the database, like the
+reservation tests; they keep licence documents in memory, never in the real
+bucket. `test/auth-crypto.test.ts` and `test/licence.test.ts` need neither:
+`npx tsx --test test/auth-crypto.test.ts test/licence.test.ts`.
+
 ## Alerts and background jobs
 
 Patients can ask to be told when a medicine is back in stock, or to be
